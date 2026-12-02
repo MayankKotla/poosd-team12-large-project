@@ -69,8 +69,30 @@ void main() {
       expect(g.members.map((m) => m.isAdmin), [true, false]);
     });
 
+    test('reads the owner id', () {
+      expect(Group.fromJson(json, 'u1').ownerId, 'u1');
+    });
+
     test('finds my role as member', () {
       expect(Group.fromJson(json, 'u2').isAdmin, isFalse);
+    });
+  });
+
+  group('Shift.copyWith', () {
+    test('updates edited fields and keeps the rest', () {
+      const s = Shift(
+        id: 's1',
+        userId: 'u1',
+        dayOfWeek: 'Monday',
+        startTime: '09:00',
+        endTime: '17:00',
+      );
+      final e = s.copyWith(dayOfWeek: 'Friday', startTime: '10:00', title: 'Close');
+      expect(e.dayOfWeek, 'Friday');
+      expect(e.startTime, '10:00');
+      expect(e.endTime, '17:00');
+      expect(e.title, 'Close');
+      expect(e.id, 's1');
     });
   });
 

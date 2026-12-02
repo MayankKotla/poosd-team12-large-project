@@ -27,12 +27,14 @@ class GroupMemberInfo {
 class Group {
   final String id;
   final String name;
+  final String ownerId;
   final List<GroupMember> members;
   final GroupRole myRole;
 
   const Group({
     required this.id,
     required this.name,
+    required this.ownerId,
     required this.members,
     required this.myRole,
   });
@@ -58,9 +60,14 @@ class Group {
       if (id == myUserId && admin) myRole = GroupRole.admin;
     }
 
+    final owner = json['owner'];
+    final ownerId =
+        (owner is Map ? (owner['_id'] ?? owner['id']) : owner)?.toString() ?? '';
+
     return Group(
       id: (json['_id'] ?? json['id'] ?? '').toString(),
       name: (json['groupName'] ?? 'Unnamed group').toString(),
+      ownerId: ownerId,
       members: members,
       myRole: myRole,
     );

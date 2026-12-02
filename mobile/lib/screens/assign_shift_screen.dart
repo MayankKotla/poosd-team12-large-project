@@ -8,15 +8,18 @@ import '../utils/formatters.dart';
 import '../utils/shift_service.dart';
 
 /// Admin form: pick a member, a weekday and start / end times.
-/// Pops with a confirmation message when the shift was created.
+/// With [existing] set it edits that shift instead (the member can't change).
+/// Pops with a confirmation message when the shift was saved.
 class AssignShiftScreen extends StatefulWidget {
   final Group group;
   final List<GroupMemberInfo> members;
+  final Shift? existing;
 
   const AssignShiftScreen({
     super.key,
     required this.group,
     required this.members,
+    this.existing,
   });
 
   @override
@@ -25,7 +28,7 @@ class AssignShiftScreen extends StatefulWidget {
 
 class _AssignShiftScreenState extends State<AssignShiftScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _titleController = TextEditingController(text: 'Shift');
+  late final TextEditingController _titleController;
 
   String? _userId;
   String _day = weekdayNames.first;
@@ -33,6 +36,29 @@ class _AssignShiftScreenState extends State<AssignShiftScreen> {
   TimeOfDay _end = const TimeOfDay(hour: 17, minute: 0);
   bool _saving = false;
   String? _error;
+
+  bool get _editing => widget.existing != null;
+
+  TimeOfDay _parse(String hhmm) {
+    final parts = hhmm.split(':');
+    return TimeOfDay(
+      hour: int.tryParse(parts[0]) ?? 0,
+      minute: parts.length > 1 ? int.tryParse(parts[1]) ?? 0 : 0,
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final s = widget.existing;
+    _titleController = TextEditingController(text: s?.title ?? 'Shift');
+    if (s != null) {
+      _userId = s.userId;
+      _day = s.dayOfWeek;
+      _start = _parse(s.startTime);
+      _end = _parse(s.endTime);
+    }
+  }
 
   @override
   void dispose() {
@@ -71,10 +97,24 @@ class _AssignShiftScreenState extends State<AssignShiftScreen> {
       _error = null;
     });
 
-    final member = widget.members.firstWhere((m) => m.userId == _userId);
     final title = _titleController.text.trim();
 
     try {
+      if (_editing) {
+        await ShiftService.updateShift(
+          widget.existing!.id,
+          dayOfWeek: _day,
+          startTime: _hhmm(_start),
+          endTime: _hhmm(_end),
+          title: title.isEmpty ? 'Shift' : title,
+        );
+        if (!mounted) return;
+        Navigator.of(context).pop(
+          'Shift updated: $_day, ${formatRange(_hhmm(_start), _hhmm(_end))}.',
+        );
+        return;
+      }
+      final member = widget.members.firstWhere((m) => m.userId == _userId);
       await ShiftService.assignShift(
         groupId: widget.group.id,
         userId: member.userId,
@@ -106,7 +146,7 @@ class _AssignShiftScreenState extends State<AssignShiftScreen> {
     final theme = Theme.of(context);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Assign Shift')),
+      appBar: AppBar(title: Text(_editing ? 'Edit Shift' : 'Assign Shift')),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
@@ -132,7 +172,8 @@ class _AssignShiftScreenState extends State<AssignShiftScreen> {
                     for (final m in widget.members)
                       DropdownMenuItem(value: m.userId, child: Text(m.name)),
                   ],
-                  onChanged: (value) => setState(() => _userId = value),
+                  onChanged:
+                      _editing ? null : (value) => setState(() => _userId = value),
                   validator: (value) =>
                       value == null ? 'Choose who works this shift' : null,
                 ),
@@ -198,7 +239,7 @@ class _AssignShiftScreenState extends State<AssignShiftScreen> {
                             height: 20,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : const Text('Assign Shift'),
+                        : Text(_editing ? 'Save Changes' : 'Assign Shift'),
                   ),
                 ),
               ],

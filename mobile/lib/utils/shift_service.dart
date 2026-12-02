@@ -9,9 +9,13 @@ import 'global_data.dart';
 ///   POST /shifts/:id/release   -> {message}   put my shift up for grabs
 ///   POST /shifts/:id/claim     -> Schedule    claim someone's offered shift
 ///   POST /shifts               -> Schedule    admin assigns a shift to a group member
+///   GET  /shifts/search?q=&day= -> [Schedule] shifts in all my groups (max 50, user populated)
+///   PUT  /shifts/:id           -> Schedule    admin edits dayOfWeek / startTime / endTime / title / status
+///   DELETE /shifts/:id         -> {message}   admin deletes a shift
 ///
-/// NOT in the backend yet (needs a teammate to add, see README):
-///   POST /shifts/:id/unrelease -> take my offered shift back
+/// Cancel offer: the backend has no owner-level route for this yet. The app tries
+///   POST /shifts/:id/unrelease (not implemented) and falls back to
+///   PUT /shifts/:id {status: "assigned"}, which only group admins may call.
 class ShiftService {
   // ---- mock state (only used when Config.useMockData is true) -------------
   static final List<Shift> _mockMine = [
@@ -123,7 +127,22 @@ class ShiftService {
       _setMockStatus(shiftId, ShiftStatus.scheduled);
       return;
     }
-    await ApiClient.post('/shifts/$shiftId/unrelease');
+    try {
+      await ApiClient.post('/shifts/$shiftId/unrelease');
+    } on ApiException catch (e) {
+      if (e.statusCode != 404) rethrow;
+      // Route not on the server: group admins can reset the status by editing.
+      try {
+        await ApiClient.put('/shifts/$shiftId', {'status': 'assigned'});
+      } on ApiException catch (e2) {
+        if (e2.statusCode == 403) {
+          throw const ApiException(
+            'Cancelling an offer is not available yet. Ask a group admin to cancel it.',
+          );
+        }
+        rethrow;
+      }
+    }
   }
 
   static Future<void> claimShift(String shiftId) async {
@@ -180,6 +199,86 @@ class ShiftService {
       'endTime': endTime,
       'title': title,
     });
+  }
+
+  /// Shifts across the group (all users). [query] matches the title; [day] is
+  /// "Monday".."Sunday" or null for any day. The backend returns at most 50.
+  static Future<List<Shift>> searchGroupShifts({
+    required String groupId,
+    String query = '',
+    String? day,
+  }) async {
+    final q = query.trim();
+
+    if (Config.useMockData) {
+      await _fakeDelay();
+      final all = [
+        ..._mockMine.map((s) => s.copyWith(ownerName: 'Alex Morgan')),
+        ..._mockOpen,
+      ];
+      final result = all
+          .where((s) =>
+              (q.isEmpty || s.title.toLowerCase().contains(q.toLowerCase())) &&
+              (day == null || s.dayOfWeek == day))
+          .toList();
+      _sort(result);
+      return result;
+    }
+
+    final params = <String, String>{
+      if (q.isNotEmpty) 'q': q,
+      if (day != null) 'day': day,
+    };
+    final qs = params.isEmpty
+        ? ''
+        : '?${params.entries.map((e) => '${e.key}=${Uri.encodeQueryComponent(e.value)}').join('&')}';
+    final res = await ApiClient.get('/shifts/search$qs');
+    // The endpoint searches every group I belong to; keep just this one.
+    final result = _parseList(res).where((s) => s.groupId == groupId).toList();
+    _sort(result);
+    return result;
+  }
+
+  /// Admin only. Times are "HH:mm".
+  static Future<void> updateShift(
+    String shiftId, {
+    required String dayOfWeek,
+    required String startTime,
+    required String endTime,
+    required String title,
+  }) async {
+    if (Config.useMockData) {
+      await _fakeDelay();
+      for (final list in [_mockMine, _mockOpen]) {
+        final i = list.indexWhere((s) => s.id == shiftId);
+        if (i != -1) {
+          list[i] = list[i].copyWith(
+            dayOfWeek: dayOfWeek,
+            startTime: startTime,
+            endTime: endTime,
+            title: title,
+          );
+        }
+      }
+      return;
+    }
+    await ApiClient.put('/shifts/$shiftId', {
+      'dayOfWeek': dayOfWeek,
+      'startTime': startTime,
+      'endTime': endTime,
+      'title': title,
+    });
+  }
+
+  /// Admin only.
+  static Future<void> deleteShift(String shiftId) async {
+    if (Config.useMockData) {
+      await _fakeDelay();
+      _mockMine.removeWhere((s) => s.id == shiftId);
+      _mockOpen.removeWhere((s) => s.id == shiftId);
+      return;
+    }
+    await ApiClient.delete('/shifts/$shiftId');
   }
 
   static void _setMockStatus(String shiftId, ShiftStatus status) {

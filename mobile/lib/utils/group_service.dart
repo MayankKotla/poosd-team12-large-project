@@ -8,6 +8,7 @@ import 'global_data.dart';
 ///   GET  /groups               -> [Group]   groups I belong to
 ///   POST /groups               {groupName} -> Group   (I become its admin)
 ///   POST /groups/:id/members   {email, role} -> {message}   admin only
+///   DELETE /groups/:id/members/:userId -> {message}  admin only (owner can't be removed)
 ///   GET  /users                -> [User]    used to turn member ids into names
 class GroupService {
   // ---- mock state (only used when Config.useMockData is true) -------------
@@ -22,6 +23,7 @@ class GroupService {
     const Group(
       id: 'g1',
       name: 'Demo Cafe',
+      ownerId: 'u1',
       myRole: GroupRole.admin,
       members: [
         GroupMember(userId: 'u1', isAdmin: true),
@@ -56,6 +58,7 @@ class GroupService {
       final group = Group(
         id: 'g${_mockGroups.length + 1}',
         name: groupName,
+        ownerId: GlobalData.user?.id ?? 'u1',
         myRole: GroupRole.admin,
         members: [GroupMember(userId: GlobalData.user?.id ?? 'u1', isAdmin: true)],
       );
@@ -112,6 +115,7 @@ class GroupService {
       _mockGroups[index] = Group(
         id: group.id,
         name: group.name,
+        ownerId: group.ownerId,
         myRole: group.myRole,
         members: [...group.members, GroupMember(userId: userId, isAdmin: admin)],
       );
@@ -121,5 +125,29 @@ class GroupService {
       'email': email,
       'role': admin ? 'admin' : 'member',
     });
+  }
+
+  /// Admin removes a member. The backend refuses to remove the group owner.
+  static Future<void> removeMember(String groupId, String userId) async {
+    if (Config.useMockData) {
+      await _fakeDelay();
+      final index = _mockGroups.indexWhere((g) => g.id == groupId);
+      final group = _mockGroups[index];
+      if (group.ownerId == userId) {
+        throw const ApiException(
+          'The group owner cannot be removed',
+          statusCode: 403,
+        );
+      }
+      _mockGroups[index] = Group(
+        id: group.id,
+        name: group.name,
+        ownerId: group.ownerId,
+        myRole: group.myRole,
+        members: group.members.where((m) => m.userId != userId).toList(),
+      );
+      return;
+    }
+    await ApiClient.delete('/groups/$groupId/members/$userId');
   }
 }

@@ -76,17 +76,25 @@ class Shift {
     return name.isEmpty ? null : name;
   }
 
-  Shift copyWith({ShiftStatus? status, String? ownerName, String? groupName}) {
+  Shift copyWith({
+    ShiftStatus? status,
+    String? ownerName,
+    String? groupName,
+    String? dayOfWeek,
+    String? startTime,
+    String? endTime,
+    String? title,
+  }) {
     return Shift(
       id: id,
       userId: userId,
       ownerName: ownerName ?? this.ownerName,
       groupId: groupId,
       groupName: groupName ?? this.groupName,
-      dayOfWeek: dayOfWeek,
-      startTime: startTime,
-      endTime: endTime,
-      title: title,
+      dayOfWeek: dayOfWeek ?? this.dayOfWeek,
+      startTime: startTime ?? this.startTime,
+      endTime: endTime ?? this.endTime,
+      title: title ?? this.title,
       status: status ?? this.status,
     );
   }

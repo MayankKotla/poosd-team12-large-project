@@ -7,6 +7,7 @@ import '../utils/api_client.dart';
 import '../utils/global_data.dart';
 import '../utils/group_service.dart';
 import 'assign_shift_screen.dart';
+import 'group_schedule_screen.dart';
 
 /// One group: its members, plus admin actions (Add Member, Assign Shift).
 /// Opened by tapping a card on My Groups.
@@ -118,6 +119,50 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
     if (message != null && mounted) _showMessage(message);
   }
 
+  Future<void> _removeMember(GroupMemberInfo m) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Remove member?'),
+        content: Text('Remove ${m.name} from ${_group.name}?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+
+    try {
+      await GroupService.removeMember(_group.id, m.userId);
+      if (!mounted) return;
+      _showMessage('${m.name} removed from ${_group.name}.');
+      await _load(showSpinner: false);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.isUnauthorized) {
+        Routes.goToLogin(context);
+        return;
+      }
+      _showMessage(e.message);
+    }
+  }
+
+  void _openSchedule() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) =>
+            GroupScheduleScreen(group: _group, members: _members),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -177,8 +222,14 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                 ),
               ],
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 12),
           ],
+          OutlinedButton.icon(
+            onPressed: _openSchedule,
+            icon: const Icon(Icons.calendar_view_week),
+            label: const Text('Group Schedule'),
+          ),
+          const SizedBox(height: 24),
           Text(
             'Members (${members.length})',
             style: theme.textTheme.titleMedium
@@ -194,12 +245,25 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                 ),
                 title: Text(m.userId == myId ? '${m.name} (you)' : m.name),
                 subtitle: m.email.isEmpty ? null : Text(m.email),
-                trailing: Chip(
-                  label: Text(m.isAdmin ? 'Admin' : 'Member'),
-                  backgroundColor:
-                      m.isAdmin ? Colors.blue.shade100 : Colors.grey.shade200,
-                  side: BorderSide.none,
-                  visualDensity: VisualDensity.compact,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Chip(
+                      label: Text(m.isAdmin ? 'Admin' : 'Member'),
+                      backgroundColor: m.isAdmin
+                          ? Colors.blue.shade100
+                          : Colors.grey.shade200,
+                      side: BorderSide.none,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    // The owner can't be removed (backend rule).
+                    if (_group.isAdmin && m.userId != _group.ownerId)
+                      IconButton(
+                        tooltip: 'Remove member',
+                        icon: const Icon(Icons.person_remove),
+                        onPressed: () => _removeMember(m),
+                      ),
+                  ],
                 ),
               ),
             ),
@@ -207,7 +271,7 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text(
-                'Only group admins can add members or assign shifts.',
+                'Only group admins can add or remove members and manage shifts.',
                 style: theme.textTheme.bodySmall,
               ),
             ),
